@@ -86,8 +86,8 @@ function M.watch()
   end
 
   for cwd in pairs(cwds) do
-    local root = Snacks.git.get_root(cwd)
-    if root then
+    -- Watch the git dir of the repo containing the cwd, or of the repos below it
+    for _, root in ipairs(Git.roots(cwd)) do
       local gitdir = root .. "/.git"
       local stat = uv.fs_stat(gitdir)
       if stat and stat.type == "file" then
