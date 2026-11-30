@@ -627,6 +627,7 @@ function M.file_git_status(item, picker)
     virt_text = { { icon, hl }, { " " } },
     virt_text_pos = "right_align",
     hl_mode = "combine",
+    priority = 4097,
   }
   return ret
 end
