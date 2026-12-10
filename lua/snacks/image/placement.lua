@@ -203,7 +203,12 @@ end
 ---@param row number
 ---@param col number
 function M:is_concealed(row, col)
-  local captures = vim.treesitter.get_captures_at_pos(self.buf, row, col)
+  local captures ---@type vim.treesitter.CaptureInfo[]
+  if vim.treesitter.get_captures then -- Neovim >= 0.13
+    captures = vim.treesitter.get_captures(self.buf, { row, col })
+  else
+    captures = vim.treesitter.get_captures_at_pos(self.buf, row, col)
+  end
   for _, cap in ipairs(captures) do
     if vim.tbl_get(cap, "metadata", "conceal_lines") ~= nil then
       return true
