@@ -19,6 +19,7 @@ local MAX_DEPTH = 3
 ---@field tick number
 ---@field last number
 ---@field repos string[] repositories whose status is shown
+---@field results table<string, {last: number, status: snacks.explorer.git.Status[]}> cached status per repo
 ---@field scanned? boolean `repos` was filled by `find_repos` (cwd not inside a repo)
 ---@field rescan? boolean a refresh happened outside the known repos, so repos may have been added/removed
 
@@ -159,7 +160,11 @@ function M.refresh(path)
   for key, state in pairs(M.state) do
     if path == key or path:find(key .. "/", 1, true) == 1 then
       state.last = 0
-      if state.scanned and not M.in_repos(path, state.repos) then
+      local repo = M.in_repos(path, state.repos)
+      if repo then
+        -- only the status of that repo needs to be refreshed
+        state.results[repo] = nil
+      elseif state.scanned then
         -- e.g. a repo was cloned or deleted below the cwd
         state.rescan = true
       end
@@ -167,16 +172,16 @@ function M.refresh(path)
   end
 end
 
---- Whether `path` is one of `repos` or inside one of them
+--- The repo of `repos` that is `path` or contains it
 ---@param path string
 ---@param repos string[]
+---@return string?
 function M.in_repos(path, repos)
   for _, repo in ipairs(repos) do
     if path == repo or path:find(repo .. "/", 1, true) == 1 then
-      return true
+      return repo
     end
   end
-  return false
 end
 
 ---@param cwd string
@@ -196,7 +201,7 @@ function M.update(cwd, opts)
   local root = Snacks.git.get_root(cwd)
   local key = root or svim.fs.normalize(cwd)
   local now = os.time()
-  M.state[key] = M.state[key] or { tick = 0, last = 0, repos = {} }
+  M.state[key] = M.state[key] or { tick = 0, last = 0, repos = {}, results = {} }
   local state = M.state[key]
   if now - state.last < ttl then
     return
@@ -214,23 +219,44 @@ function M.update(cwd, opts)
     state.repos = M.find_repos(key)
     state.scanned, state.rescan = true, false
   end
-  if #state.repos == 0 then
-    return M._update(cwd, {})
+
+  -- only run git in the repos that changed (see `M.refresh`) or whose status expired,
+  -- the cached status of the others is reused
+  local results = {} ---@type table<string, {last: number, status: snacks.explorer.git.Status[]}>
+  local stale = {} ---@type string[]
+  for _, repo in ipairs(state.repos) do
+    local res = state.results[repo]
+    if res and now - res.last < ttl then
+      results[repo] = res
+    else
+      stale[#stale + 1] = repo
+    end
+  end
+  state.results = results -- also drops the repos that are gone
+
+  local function done()
+    local ret = {} ---@type snacks.explorer.git.Status[]
+    for _, repo in ipairs(state.repos) do
+      if repo ~= root then
+        ret[#ret + 1] = { status = "!!", file = repo .. "/.git" }
+      end
+      vim.list_extend(ret, state.results[repo].status)
+    end
+    return M._update(cwd, ret)
   end
 
-  local ret = {} ---@type snacks.explorer.git.Status[]
-  local pending = #state.repos
-  for _, repo in ipairs(state.repos) do
-    if repo ~= root then
-      ret[#ret + 1] = { status = "!!", file = repo .. "/.git" }
-    end
+  if #stale == 0 then
+    return done()
+  end
+  local pending = #stale
+  for _, repo in ipairs(stale) do
     repo_status(repo, opts.untracked, function(status)
-      vim.list_extend(ret, status)
-      pending = pending - 1
-      if pending > 0 or not M.state[key] or M.state[key].tick ~= tick then
+      if not M.state[key] or M.state[key].tick ~= tick then
         return
       end
-      if M._update(cwd, ret) and opts.on_update then
+      state.results[repo] = { last = now, status = status }
+      pending = pending - 1
+      if pending == 0 and done() and opts.on_update then
         vim.schedule(opts.on_update)
       end
     end)
