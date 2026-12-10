@@ -1,6 +1,7 @@
 ---@class snacks.picker.explorer.Node
 ---@field path string
 ---@field name string
+---@field lname string lowercase `name`, used for sorting
 ---@field hidden? boolean
 ---@field status? string merged git status
 ---@field dir_status? string git status of the directory
@@ -45,7 +46,7 @@ Tree.__index = Tree
 
 function Tree.new()
   local self = setmetatable({}, Tree)
-  self.root = { name = "", children = {}, dir = true, type = "directory", path = "" }
+  self.root = { name = "", lname = "", children = {}, dir = true, type = "directory", path = "" }
   self.nodes = {}
   return self
 end
@@ -82,6 +83,7 @@ function Tree:child(node, name, type)
     path = node == self.root and name or path
     node.children[name] = {
       name = name,
+      lname = name:lower(),
       path = path,
       parent = node,
       children = {},
@@ -188,9 +190,8 @@ function Tree:walk(node, fn, opts)
     if a.dir ~= b.dir then
       return a.dir
     end
-    local la, lb = a.name:lower(), b.name:lower()
-    if la ~= lb then
-      return la < lb
+    if a.lname ~= b.lname then
+      return a.lname < b.lname
     end
     return a.name < b.name -- stable order for names that only differ in case
   end)
