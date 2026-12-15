@@ -141,23 +141,20 @@ function M.new(opts)
         if win:win_valid() and vim.tbl_contains(vim.v.event.windows, win.win) then
           local width_diff = vim.api.nvim_win_get_width(win.win) - win.opts.width
           local height_diff = vim.api.nvim_win_get_height(win.win) - win.opts.height
-          if width_diff ~= 0 then
-            local width = vim.api.nvim_win_get_width(self.root.win) + width_diff
-            if vim.api.nvim_win_resize then -- Neovim >= 0.13
-              vim.api.nvim_win_resize(self.root.win, width, -1)
-            else
-              vim.api.nvim_win_set_width(self.root.win, width)
-            end
-          end
-          if height_diff ~= 0 then
-            local height = vim.api.nvim_win_get_height(self.root.win) + height_diff
-            if vim.api.nvim_win_resize then
-              vim.api.nvim_win_resize(self.root.win, -1, height)
-            else
-              vim.api.nvim_win_set_height(self.root.win, height)
-            end
-          end
           if width_diff ~= 0 or height_diff ~= 0 then
+            -- -1: no change
+            local width = width_diff ~= 0 and vim.api.nvim_win_get_width(self.root.win) + width_diff or -1
+            local height = height_diff ~= 0 and vim.api.nvim_win_get_height(self.root.win) + height_diff or -1
+            if vim.api.nvim_win_resize then -- Neovim >= 0.13
+              vim.api.nvim_win_resize(self.root.win, width, height)
+            else
+              if width ~= -1 then
+                vim.api.nvim_win_set_width(self.root.win, width)
+              end
+              if height ~= -1 then
+                vim.api.nvim_win_set_height(self.root.win, height)
+              end
+            end
             return self:update()
           end
         end
