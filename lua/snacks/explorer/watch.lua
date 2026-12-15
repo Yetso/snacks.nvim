@@ -97,13 +97,21 @@ function M.watch()
       end)
     end
 
-    -- Watch open directories
-    Tree:walk(Tree:find(cwd), function(node)
+    -- Watch open directories. Runs on every explorer refresh, so don't use `Tree:walk`,
+    -- which sorts the children of every directory.
+    ---@param node snacks.picker.explorer.Node
+    local function watch_open(node)
       if node.dir and node.open then
         used[node.path] = true
         M.start(node.path)
       end
-    end)
+      for _, child in pairs(node.children) do
+        if child.dir and child.open then
+          watch_open(child)
+        end
+      end
+    end
+    watch_open(Tree:find(cwd))
   end
 
   -- Stop unused watches
