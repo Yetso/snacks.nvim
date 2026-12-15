@@ -160,6 +160,8 @@ function M.refresh(path)
   for key, state in pairs(M.state) do
     if path == key or path:find(key .. "/", 1, true) == 1 then
       state.last = 0
+      -- discard the git runs in flight: their output may predate the change
+      state.tick = state.tick + 1
       local repo = M.in_repos(path, state.repos)
       if repo then
         -- only the status of that repo needs to be refreshed
