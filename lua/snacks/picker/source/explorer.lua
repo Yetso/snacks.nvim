@@ -101,8 +101,9 @@ function State.new(picker)
         end
       end
     end, { ms = 200 })
-    picker.list.win:on({ "InsertLeave", "DiagnosticChanged" }, function(_, ev)
-      dirty = dirty or ev.event == "DiagnosticChanged"
+    -- `BufWipeout` / `BufFilePost` change the diagnostics of a path without `DiagnosticChanged`
+    picker.list.win:on({ "InsertLeave", "DiagnosticChanged", "BufWipeout", "BufFilePost" }, function(_, ev)
+      dirty = dirty or ev.event ~= "InsertLeave"
       if vim.fn.mode() == "n" and dirty then
         diag_update()
       end

@@ -1,7 +1,8 @@
 ---@diagnostic disable: missing-fields
 local M = {}
 
--- Set by `DiagnosticChanged`. When clean, `update` for the same cwd is a no-op.
+-- Set by `DiagnosticChanged`, and by `BufWipeout` / `BufFilePost`, which change the
+-- diagnostics of a path without firing it. When clean, `update` for the same cwd is a no-op.
 M.dirty = true
 M.cwd = nil ---@type string?
 -- Nodes that got a severity during the last update
@@ -9,10 +10,13 @@ M.severity = {} ---@type table<snacks.picker.explorer.Node, number>
 -- Normalized buffer names
 local norm_cache = {} ---@type table<string, string>
 
-vim.api.nvim_create_autocmd("DiagnosticChanged", {
+vim.api.nvim_create_autocmd({ "DiagnosticChanged", "BufWipeout", "BufFilePost" }, {
   group = vim.api.nvim_create_augroup("snacks.explorer.diagnostics", { clear = true }),
-  callback = function()
-    M.dirty = true
+  callback = function(ev)
+    -- unnamed buffers can't have a node in the tree
+    if ev.event == "DiagnosticChanged" or ev.file ~= "" then
+      M.dirty = true
+    end
   end,
 })
 
