@@ -14,6 +14,7 @@
 ---@field last? boolean child of the parent
 ---@field utime? number
 ---@field children table<string, snacks.picker.explorer.Node>
+---@field sorted? snacks.picker.explorer.Node[] cached sorted children (see `Tree:sorted`)
 ---@field severity? number
 
 ---@class snacks.picker.explorer.Filter
@@ -79,6 +80,7 @@ end
 ---@param type string
 function Tree:child(node, name, type)
   if not node.children[name] then
+    node.sorted = nil
     local path = node.path .. "/" .. name
     path = node == self.root and name or path
     node.children[name] = {
@@ -154,6 +156,8 @@ function Tree:expand(node)
       node.children[name] = nil
     end
   end
+  -- children may have been removed, or changed `dir`
+  node.sorted = nil
   node.expanded = true
   node.utime = uv.hrtime()
 end
@@ -176,6 +180,28 @@ function Tree:refresh(path)
   end, { all = true })
 end
 
+--- Children of `node`: directories first, then by name.
+--- Cached on the node. Only `Tree:child` (adds a child) and `Tree:expand` (removes children,
+--- updates their `dir`) change what this depends on, and both clear the cache.
+---@param node snacks.picker.explorer.Node
+---@return snacks.picker.explorer.Node[]
+function Tree:sorted(node)
+  if not node.sorted then
+    local children = vim.tbl_values(node.children) ---@type snacks.picker.explorer.Node[]
+    table.sort(children, function(a, b)
+      if a.dir ~= b.dir then
+        return a.dir
+      end
+      if a.lname ~= b.lname then
+        return a.lname < b.lname
+      end
+      return a.name < b.name -- stable order for names that only differ in case
+    end)
+    node.sorted = children
+  end
+  return node.sorted
+end
+
 ---@param node snacks.picker.explorer.Node
 ---@param fn fun(node: snacks.picker.explorer.Node):boolean? return `false` to not process children, `true` to abort
 ---@param opts? {all?: boolean}
@@ -185,16 +211,7 @@ function Tree:walk(node, fn, opts)
   if abort ~= nil then
     return abort
   end
-  local children = vim.tbl_values(node.children) ---@type snacks.picker.explorer.Node[]
-  table.sort(children, function(a, b)
-    if a.dir ~= b.dir then
-      return a.dir
-    end
-    if a.lname ~= b.lname then
-      return a.lname < b.lname
-    end
-    return a.name < b.name -- stable order for names that only differ in case
-  end)
+  local children = self:sorted(node)
   for c, child in ipairs(children) do
     child.last = c == #children
     abort = false
