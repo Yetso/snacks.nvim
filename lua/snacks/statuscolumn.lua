@@ -263,7 +263,7 @@ function M._get()
 
   if (nu or rnu) and vim.v.virtnum == 0 then
     if rnu and nu and vim.v.relnum == 0 then
-      local width_last_line = #tostring(vim.fn.line("$"))
+      local width_last_line = #tostring(vim.api.nvim_buf_line_count(buf)) -- `line("$")` would use the current window
       local numberwidth = vim.wo[win].numberwidth
       local width = math.max(width_last_line, numberwidth - 1) -- `numberwidth` includes the trailing space
       local current_line = vim.v.lnum

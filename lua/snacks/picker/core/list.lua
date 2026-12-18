@@ -465,19 +465,28 @@ function M:unpause()
 end
 
 -- PERF: cache each row's formatted output; on scroll only the new row is rebuilt.
--- Invalidated by the matcher ticks (search), forced updates (self._fmt_gen),
+-- Invalidated by the list (self._fmt_id), the matcher ticks (search), forced updates (self._fmt_gen),
 -- self._width (resize) and the selection state.
 -- NOTE: the cache lives on the item. Sources that change an item in place (instead of
 -- returning new items from `find()`) must call `list:update({ force = true })`,
 -- otherwise the row keeps its old text.
+local fmt_id = 0
+
 ---@param item snacks.picker.Item
 function M:format(item)
+  -- items can be shared by lists (e.g. `resume`), whose ticks all start at 0.
+  -- An id rather than the list itself, as items get deep-copied (e.g. `picker:selected()`)
+  if not self._fmt_id then
+    fmt_id = fmt_id + 1
+    self._fmt_id = fmt_id
+  end
   local sc = #self.selected > 0 or self.picker.opts.formatters.selected.show_always
   local is_sel = sc and self:is_selected(item)
   local mt, rt, gen = self.matcher.tick, self.matcher_regex.tick, self._fmt_gen
   local c = item._fmt
   if
     c
+    and c.id == self._fmt_id
     and c.mt == mt
     and c.rt == rt
     and c.gen == gen
@@ -540,6 +549,7 @@ function M:format(item)
   Snacks.picker.highlight.matches(extmarks, positions)
 
   item._fmt = {
+    id = self._fmt_id,
     mt = mt,
     rt = rt,
     gen = gen,

@@ -166,12 +166,61 @@ function M.refresh(path)
       if repo then
         -- only the status of that repo needs to be refreshed
         state.results[repo] = nil
-      elseif state.scanned then
+      elseif state.scanned and not state.rescan and M.repos_changed(key, path, state.repos) then
         -- e.g. a repo was cloned or deleted below the cwd
         state.rescan = true
       end
     end
   end
+end
+
+--- Whether a change in the directory `dir` may have added or removed one of the repos
+--- that `find_repos(root)` finds. Only looks at `dir` and its direct children,
+--- so it's cheap enough to run on every refresh (unlike `find_repos`).
+---@param root string the cwd that `repos` were found in
+---@param dir string
+---@param repos string[]
+function M.repos_changed(root, dir, repos)
+  -- a known repo at or below `dir` was deleted, or lost its `.git`
+  local known = {} ---@type table<string, boolean>
+  for _, repo in ipairs(repos) do
+    known[repo] = true
+    if (repo == dir or repo:find(dir .. "/", 1, true) == 1) and not uv.fs_stat(repo .. "/.git") then
+      return true
+    end
+  end
+  -- `find_repos` doesn't look in hidden directories and `node_modules`, nor deeper than `MAX_DEPTH`
+  local rel = dir == root and "" or dir:sub(#root + 2)
+  local depth = 0
+  for part in rel:gmatch("[^/]+") do
+    if part:sub(1, 1) == "." or part == "node_modules" then
+      return false
+    end
+    depth = depth + 1
+  end
+  -- `dir` itself became a repo
+  if depth > 0 and uv.fs_stat(dir .. "/.git") then
+    return not known[dir]
+  end
+  if depth >= MAX_DEPTH then
+    return false
+  end
+  -- a repo was added in `dir`
+  local fd = uv.fs_scandir(dir)
+  while fd do
+    local name, t = uv.fs_scandir_next(fd)
+    if not name then
+      break
+    end
+    local path = dir .. "/" .. name
+    if name:sub(1, 1) ~= "." and name ~= "node_modules" and not known[path] then
+      local stat = not t and uv.fs_stat(path) or nil
+      if (t or (stat and stat.type)) == "directory" and uv.fs_stat(path .. "/.git") then
+        return true
+      end
+    end
+  end
+  return false
 end
 
 --- The repo of `repos` that is `path` or contains it
