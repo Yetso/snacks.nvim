@@ -75,6 +75,15 @@ function Tree:find(path)
   return node
 end
 
+-- The diagnostics keep the nodes they set a severity on,
+-- so they must be updated when a node is removed or re-created.
+local function diagnostics_dirty()
+  local diagnostics = package.loaded["snacks.explorer.diagnostics"]
+  if diagnostics then
+    diagnostics.dirty = true
+  end
+end
+
 ---@param node snacks.picker.explorer.Node
 ---@param name string
 ---@param type string
@@ -83,6 +92,9 @@ function Tree:child(node, name, type)
     node.sorted = nil
     local path = node.path .. "/" .. name
     path = node == self.root and name or path
+    if self.nodes[path] then
+      diagnostics_dirty() -- re-created after being removed
+    end
     node.children[name] = {
       name = name,
       lname = name:lower(),
@@ -154,6 +166,7 @@ function Tree:expand(node)
   for name in pairs(node.children) do
     if not found[name] then
       node.children[name] = nil
+      diagnostics_dirty()
     end
   end
   -- children may have been removed, or changed `dir`

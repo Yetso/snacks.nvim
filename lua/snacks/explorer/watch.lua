@@ -75,6 +75,64 @@ function M.refresh()
   )
 end
 
+--- The git directory of the repo at `root`: its `.git` directory,
+--- or the one its `.git` file points to (worktrees and submodules)
+---@param root string
+---@return string?
+local function git_dir(root)
+  local gitdir = root .. "/.git"
+  local stat = uv.fs_stat(gitdir)
+  if stat and stat.type == "file" then
+    -- Linked worktrees and submodules store the actual Git directory in a gitfile.
+    local ok, lines = pcall(vim.fn.readfile, gitdir, "", 1)
+    local path = ok and lines[1] and lines[1]:match("^gitdir: (.+)$")
+    if path then
+      local absolute = path:sub(1, 1) == "/" or (jit.os == "Windows" and path:match("^%a:[/\\]"))
+      gitdir = svim.fs.normalize(absolute and path or root .. "/" .. path)
+    end
+    stat = uv.fs_stat(gitdir)
+  end
+  return stat and stat.type == "directory" and gitdir or nil
+end
+
+--- Git directories of the submodules in `dir` (`<git dir>/modules`), recursively.
+--- Module names can contain `/`, so a directory without `HEAD` is searched too.
+---@param dir string
+---@param ret string[]
+local function module_dirs(dir, ret)
+  local fd = uv.fs_scandir(dir)
+  while fd do
+    local name, t = uv.fs_scandir_next(fd)
+    if not name then
+      break
+    end
+    if t == "directory" then
+      local path = dir .. "/" .. name
+      if uv.fs_stat(path .. "/HEAD") then
+        ret[#ret + 1] = path
+        module_dirs(path .. "/modules", ret)
+      else
+        module_dirs(path, ret)
+      end
+    end
+  end
+end
+
+--- Git directories whose `index` changes affect the status of the repo at `root`
+---@param root string
+---@return string[]
+local function git_dirs(root)
+  local ret = {} ---@type string[]
+  local dir = git_dir(root)
+  if dir then
+    ret[1] = dir
+    if uv.fs_stat(root .. "/.gitmodules") then
+      module_dirs(dir .. "/modules", ret)
+    end
+  end
+  return ret
+end
+
 function M.watch()
   -- Track used watches
   local used = {} ---@type table<string, boolean>
@@ -86,34 +144,23 @@ function M.watch()
   end
 
   for cwd in pairs(cwds) do
-    -- Watch the git dir of the repo containing the cwd, or of the repos below it
+    -- Watch the git dir of the repo containing the cwd, or of the repos below it,
+    -- and of their submodules
     for _, root in ipairs(Git.roots(cwd)) do
-      local gitdir = root .. "/.git"
-      local stat = uv.fs_stat(gitdir)
-      if stat and stat.type == "file" then
-        -- Linked worktrees and submodules store the actual Git directory in a gitfile.
-        local ok, lines = pcall(vim.fn.readfile, gitdir, "", 1)
-        local path = ok and lines[1] and lines[1]:match("^gitdir: (.+)$")
-        if path then
-          local absolute = path:sub(1, 1) == "/" or (jit.os == "Windows" and path:match("^%a:[/\\]"))
-          gitdir = svim.fs.normalize(absolute and path or root .. "/" .. path)
-        end
-        stat = uv.fs_stat(gitdir)
+      local function refresh()
+        Git.refresh(root)
+        M.refresh()
       end
-      if stat and stat.type == "directory" then
-        local function refresh()
-          Git.refresh(root)
-          M.refresh()
-        end
-        used[gitdir] = true
-        M.start(gitdir, function(file)
+      for _, dir in ipairs(git_dirs(root)) do
+        used[dir] = true
+        M.start(dir, function(file)
           local name = vim.fs.basename(file)
-          if file == gitdir or name == "index" or name == "HEAD" or name == "logs" then
+          if file == dir or name == "index" or name == "HEAD" or name == "logs" then
             refresh()
           end
         end)
         -- A commit can update the current ref and reflog without touching the index.
-        local logs = gitdir .. "/logs"
+        local logs = dir .. "/logs"
         local log_stat = uv.fs_stat(logs)
         if log_stat and log_stat.type == "directory" then
           used[logs] = true

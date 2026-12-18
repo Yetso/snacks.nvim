@@ -237,9 +237,16 @@ function M.insert(picker, _, action)
   ---@cast action snacks.picker.insert.Action
   if action.expr then
     local value = ""
-    vim.api.nvim_win_call(picker.input.filter.current_win, function()
+    local function get()
       value = action.expr == "line" and vim.api.nvim_get_current_line() or vim.fn.expand(action.expr)
-    end)
+    end
+    local filter = picker.input.filter
+    -- the window can be closed by now, fall back to its buffer
+    if vim.api.nvim_win_is_valid(filter.current_win) then
+      vim.api.nvim_win_call(filter.current_win, get)
+    else
+      vim.api.nvim_buf_call(filter.current_buf, get)
+    end
     vim.api.nvim_win_call(picker.input.win.win, function()
       vim.api.nvim_put({ value }, "c", true, true)
     end)
